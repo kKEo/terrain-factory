@@ -14,3 +14,9 @@ test: node ## Run the tests
 
 issues: node ## Say what the issue list would make on GitHub (make it: APPLY=1; also change issues that differ: UPDATE=1)
 	@node tools/issues/sync.mjs $(if $(APPLY),--apply) $(if $(UPDATE),--update)
+
+# The dev machine on Linode. Guide: infra/dev/README.md
+.PHONY: remote-check
+
+remote-check: node ## Say whether everything needed for a dev machine is in place
+	@node tools/remote.mjs check
