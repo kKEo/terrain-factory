@@ -28,9 +28,9 @@ const INSTALL = {
  * returned. `env` is added to the environment: secrets go there and never among the arguments, which other
  * programs can read. Returns { code, out, err }; code 124 means it was stopped after `timeout` milliseconds.
  */
-export function sh(cmd, args, { capture = false, env, input, timeout } = {}) {
+export function sh(cmd, args, { capture = false, env, input, timeout, cwd } = {}) {
   const r = spawnSync(cmd, args, {
-    stdio: capture ? ['pipe', 'pipe', 'pipe'] : 'inherit', encoding: 'utf8', input, timeout,
+    stdio: capture ? ['pipe', 'pipe', 'pipe'] : 'inherit', encoding: 'utf8', input, timeout, cwd,
     env: env ? { ...process.env, ...env } : process.env, maxBuffer: 64 * 1024 * 1024,
   });
   if (r.error?.code === 'ENOENT') throw fail(INSTALL[cmd] ?? `The program "${cmd}" was not found. Install it, then run this again.`);

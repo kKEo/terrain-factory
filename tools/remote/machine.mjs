@@ -16,7 +16,7 @@ const MUX = join(homedir(), '.ssh', 'terrain-factory-%C');            // one con
 const LINODES = 'https://cloud.linode.com/linodes';
 
 /** Other parts of the tool add what must happen around making and destroying: the cost guard, fetching results. */
-export const hooks = { beforeUp: [], afterUp: [], beforeDown: [], afterDown: [] };
+export const hooks = { beforeUp: [], afterUp: [], beforeDown: [], afterDown: [], statusLines: [] };
 
 export const NONE = 'There is no dev machine. Make one with: make remote-up';
 export const LOST = 'The dev machine did not answer. See whether it is still there with "make remote-status". If this computer has changed networks since the machine was made, "make remote-up" lets its new address in.';
@@ -258,7 +258,7 @@ async function status() {
   const [inst, type] = await Promise.all([linode(`/linode/instances/${m.id}`), linode(`/linode/types/${m.type}`, { auth: false })]);
   if (!inst) throw fail(GONE);
   const start = inst.status === 'running' ? firstStart(m) : { state: 'WAIT', lines: [] };
-  console.log(report({ m, inst, type, start, now: seconds() }).join('\n'));
+  console.log([...report({ m, inst, type, start, now: seconds() }), ...hooks.statusLines.map((line) => line(m))].join('\n'));
   return 0;
 }
 

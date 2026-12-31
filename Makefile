@@ -22,7 +22,7 @@ remote-check: node ## Say whether everything needed for a dev machine is in plac
 	@node tools/remote.mjs check
 
 remote-up: node ## Make the dev machine, or let this computer in again (time limit: H=8 hours)
-	@node tools/remote.mjs up $(if $(H),--hours=$(H))
+	@node tools/remote.mjs up $(if $(H),--hours=$(H)) $(if $(GUARD),--guard=$(GUARD))
 
 remote-status: node ## Say what the dev machine is doing, how long it has stood and what it has cost
 	@node tools/remote.mjs status

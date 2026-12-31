@@ -10,6 +10,7 @@ import * as check from './remote/check.mjs';
 import * as machine from './remote/machine.mjs';
 import * as work from './remote/work.mjs';
 import * as dev from './remote/dev.mjs';
+import './remote/guard.mjs';   // the cost guard hooks itself into up, down, status and check
 
 const COMMANDS = { ...check.commands, ...machine.commands, ...work.commands, ...dev.commands };
 
