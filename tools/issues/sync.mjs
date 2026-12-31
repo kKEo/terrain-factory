@@ -35,20 +35,41 @@ function gh(args, input) {
   });
 }
 
-const read = async (path) => JSON.parse(await gh(['api', '--paginate', '--slurp', path])).flat();
+/** Read a whole list from GitHub. Reading changes nothing, so a dropped connection is simply tried again. */
+async function read(path) {
+  for (let attempt = 1; ; attempt++) {
+    try { return JSON.parse(await gh(['api', '--paginate', '--slurp', path])).flat(); }
+    catch (e) {
+      if (attempt >= 4 || !DROPPED.test(e.message)) throw e;
+      await sleep(5000 * attempt);
+    }
+  }
+}
 
 const LIMITED = /secondary rate limit|rate limit exceeded|abuse detection|submitted too quickly|HTTP 429/i;
-async function write(method, path, body) {
+const DROPPED = /unexpected end of JSON|unexpected EOF|\bEOF\b|timeout|timed out|connection reset|connection refused|broken pipe|TLS handshake|no such host|network is unreachable|HTTP 50[0234]/i;
+
+/**
+ * Send a change to GitHub. It waits and tries again when GitHub asks to slow down or the connection drops.
+ * A request whose answer was lost may still have been carried out, so `made`, when given, is asked first whether
+ * the thing is there now: it returns it, or nothing. That is what keeps a retry from making an issue twice.
+ */
+async function write(method, path, body, made) {
   for (let attempt = 1; ; attempt++) {
     try {
       const out = await gh(['api', '-X', method, path, '--input', '-'], JSON.stringify(body));
       await sleep(PACE);
       return out.trim() ? JSON.parse(out) : null;
     } catch (e) {
-      if (attempt >= 6 || !LIMITED.test(e.message)) throw e;
-      const wait = 60 * attempt;
-      console.log(`  GitHub asks to slow down; waiting ${wait} s, then going on.`);
+      const limited = LIMITED.test(e.message);
+      if (attempt >= 6 || !(limited || DROPPED.test(e.message))) throw e;
+      const wait = limited ? 60 * attempt : 5 * attempt;
+      console.log(limited ? `  GitHub asks to slow down; waiting ${wait} s, then going on.` : `  The connection to GitHub dropped; looking again in ${wait} s.`);
       await sleep(wait * 1000);
+      if (made) {
+        const there = await made();   // if this fails too, the run stops; running it again goes on from here
+        if (there) return there;
+      }
     }
   }
 }
@@ -86,7 +107,8 @@ async function main() {
     const title = milestoneTitle(p), m = milestones.find((y) => y.title === title);
     if (m) { stone.set(p.n, m.number); continue; }
     todo(`make the milestone "${title}"`); done.milestones++;
-    if (APPLY) stone.set(p.n, (await write('POST', `${R}/milestones`, { title, description: p.about })).number);
+    if (APPLY) stone.set(p.n, (await write('POST', `${R}/milestones`, { title, description: p.about },
+      async () => (await read(`${R}/milestones?state=all&per_page=100`)).find((y) => y.title === title))).number);
   }
 
   // Issues, in the order of the list, so that an issue's "Depends on" can name numbers
@@ -95,7 +117,8 @@ async function main() {
     if (!x) {
       todo(`make ${kind} ${id}: ${title}`); done[kind === 'issue' ? 'issues' : 'tracking']++;
       if (!APPLY) return;
-      const made = await write('POST', `${R}/issues`, { title, body, labels: labelNames, milestone });
+      const made = await write('POST', `${R}/issues`, { title, body, labels: labelNames, milestone },
+        async () => ours(JSON.parse(await gh(['api', `${R}/issues?state=all&per_page=30&sort=created&direction=desc`]))).have.get(id));
       have.set(id, made); numbers.set(id, made.number);
       console.log(`    #${made.number}`);
     } else if (UPDATE && (x.title !== title || !same(x.body, body) || !sameSet(x.labels.map((l) => l.name), labelNames) || (milestone && x.milestone?.number !== milestone))) {
