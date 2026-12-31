@@ -76,9 +76,34 @@ export const ISSUES = PHASES.flatMap((p) => p.issues);
 /** The milestone a phase is kept under. */
 export const milestoneTitle = (p) => `Phase ${p.n}: ${p.title}`;
 
-/** The id an issue or a tracking issue is known by on GitHub: a comment at the end of its body. */
+/**
+ * The id an issue or a tracking issue is known by on GitHub: a comment that is the last thing in its body.
+ * One anywhere else does not count, so quoting an issue does not make a second one of it.
+ */
 export const marker = (id) => `<!-- tf:${id} -->`;
-export const markerOf = (body) => /<!-- tf:([a-z0-9.-]+) -->/.exec(body ?? '')?.[1] ?? null;
+export const markerOf = (body) => /<!-- tf:([a-z0-9.-]+) -->\s*$/.exec(body ?? '')?.[1] ?? null;
+
+/**
+ * Who may have made an issue that the tool takes for its own. The repository is public, so anyone can open an issue
+ * and write an id into it; one from a stranger is never taken for ours, changed, or linked to.
+ */
+export const MAINTAINERS = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+
+/**
+ * Sort the issues GitHub has into ours, by id. Returns `have` (id -> issue), `twice` (ids that two of ours claim,
+ * with their numbers) and `strangers` (issues that carry an id but are not a maintainer's).
+ */
+export function ours(existing) {
+  const have = new Map(), twice = new Map(), strangers = [];
+  for (const x of existing) {
+    const id = x.pull_request ? null : markerOf(x.body);
+    if (!id) continue;
+    if (!MAINTAINERS.includes(x.author_association)) { strangers.push({ id, number: x.number, by: x.user?.login ?? 'someone' }); continue; }
+    if (have.has(id)) twice.set(id, [...(twice.get(id) ?? [have.get(id).number]), x.number]);
+    else have.set(id, x);
+  }
+  return { have, twice, strangers };
+}
 
 /** What is wrong with the list, as sentences; empty when nothing is. */
 export function problems() {

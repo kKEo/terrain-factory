@@ -9,10 +9,11 @@
 //   --no-link                               leave the sub-issue links out
 //
 // It can be run again at any time: an issue it made carries its id at the end of its body, so nothing is made twice.
+// Only issues opened by a maintainer are taken for its own, whatever id another one carries.
 // GitHub allows about 80 new things a minute and 500 an hour, so it waits a little after each one.
 
 import { spawn } from 'node:child_process';
-import { LABELS, PHASES, ISSUES, milestoneTitle, markerOf, problems, issueBody, trackingBody } from './issues.mjs';
+import { LABELS, PHASES, ISSUES, milestoneTitle, ours, problems, issueBody, trackingBody } from './issues.mjs';
 
 const argv = process.argv.slice(2);
 const APPLY = argv.includes('--apply'), UPDATE = argv.includes('--update'), LINK = !argv.includes('--no-link');
@@ -64,8 +65,10 @@ async function main() {
   console.log(`${APPLY ? 'Putting' : 'Checking'} ${PHASES.length} phases and ${ISSUES.length} issues ${APPLY ? 'on' : 'against'} ${repo}${APPLY ? '' : ' (nothing is changed without --apply)'}.`);
 
   const [labels, milestones, existing] = await Promise.all([read(`${R}/labels?per_page=100`), read(`${R}/milestones?state=all&per_page=100`), read(`${R}/issues?state=all&per_page=100`)]);
-  const have = new Map();   // id -> the issue on GitHub
-  for (const x of existing) { const id = !x.pull_request && markerOf(x.body); if (id) have.set(id, x); }
+  // Only a maintainer's issue is taken for ours: anyone can open an issue here and write an id into it.
+  const { have, twice, strangers } = ours(existing);   // have: id -> the issue on GitHub
+  for (const s of strangers) console.log(`  #${s.number} by ${s.by} carries the id ${s.id} but is not a maintainer's, so it is left alone and not counted.`);
+  if (twice.size) throw fail('Two issues claim the same id, so it is not clear which one is the list\'s. In the one that is not, take out the last line of its body (the comment that begins with "tf:"), or close and delete it; then run this again.', [...twice].map(([id, ns]) => `${id}: ${ns.map((n) => `#${n}`).join(', ')}`).join('\n'));
   const numbers = new Map([...have].map(([id, x]) => [id, x.number]));
   const done = { labels: 0, milestones: 0, issues: 0, tracking: 0, updated: 0, links: 0 };
   const todo = (text) => console.log(`  ${APPLY ? '' : 'would '}${text}`);

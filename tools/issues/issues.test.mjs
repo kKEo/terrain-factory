@@ -2,7 +2,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LABELS, PHASES, ISSUES, problems, issueBody, trackingBody, marker, markerOf, milestoneTitle } from './issues.mjs';
+import { LABELS, PHASES, ISSUES, problems, issueBody, trackingBody, marker, markerOf, milestoneTitle, ours } from './issues.mjs';
 
 test('the list has no mistakes', () => {
   assert.deepEqual(problems(), []);
@@ -40,6 +40,28 @@ test('a body ends with the id it is found again by', () => {
   assert.match(body, /github\.com\/owner\/name\/blob\/master\/docs\/design\.md/);
   assert.equal(markerOf('no id here'), null);
   assert.equal(markerOf(null), null);
+});
+
+test('an id counts only as the last thing in a body', () => {
+  assert.equal(markerOf(`text\n\n${marker('4.11')}`), '4.11');
+  assert.equal(markerOf(`text\n\n${marker('4.11')}\n  \n`), '4.11');
+  assert.equal(markerOf(`> ${marker('4.11')}\n\nI quote the issue above.`), null);
+});
+
+test('only a maintainer\'s issue is taken for ours, and two that claim one id are reported', () => {
+  const issue = (number, id, author_association, extra = {}) => ({ number, body: `x\n\n${marker(id)}`, author_association, user: { login: `u${number}` }, ...extra });
+  const { have, twice, strangers } = ours([
+    issue(1, '1.1', 'OWNER'),
+    issue(2, '1.2', 'NONE'),                       // a stranger wrote our id into an issue
+    issue(3, '1.2', 'COLLABORATOR'),
+    issue(4, '1.3', 'OWNER', { pull_request: {} }),   // a pull request is not an issue
+    issue(5, '1.4', 'CONTRIBUTOR'),
+    issue(6, '1.5', 'MEMBER'), issue(7, '1.5', 'OWNER'), issue(8, '1.5', 'OWNER'),
+    { number: 9, body: null, author_association: 'OWNER' },
+  ]);
+  assert.deepEqual([...have].map(([id, x]) => [id, x.number]), [['1.1', 1], ['1.2', 3], ['1.5', 6]]);
+  assert.deepEqual(strangers, [{ id: '1.2', number: 2, by: 'u2' }, { id: '1.4', number: 5, by: 'u5' }]);
+  assert.deepEqual([...twice], [['1.5', [6, 7, 8]]]);
 });
 
 test('"Depends on" names issue numbers once they are known, and ids with titles before', () => {
