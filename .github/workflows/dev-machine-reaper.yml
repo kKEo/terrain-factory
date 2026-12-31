@@ -1,0 +1,70 @@
+name: Dev machine reaper
+
+# The cost guard of the dev machine (infra/dev/README.md). A dev machine carries its time limit in its name; every
+# 15 minutes this deletes the ones whose time is up, so that a forgotten machine does not go on costing money.
+# GitHub may start a scheduled run late, so a limit means "at least this long".
+#
+# "make remote-up" switches this workflow on and "make remote-down" switches it off; with no machine left it switches
+# itself off. It needs the secret LINODE_REAPER_TOKEN: a Linode token with "Linodes: read/write" and nothing else.
+#
+# That token can delete machines, so three things keep it from files that are not on the default branch:
+# - The workflow runs by the clock or by hand only, never for a pull request.
+# - The token is a secret of the environment "dev-machine-guard", which GitHub lets only the default branch use
+#   ("make remote-guard" sets that up). A run started by hand from another branch, whose files could say anything,
+#   is refused the token by GitHub itself; the job's own condition below says the same once more.
+# - It uses no action from elsewhere and installs nothing: one file of this repository, run by the Node.js that the
+#   runner already has.
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # off the full hour, when GitHub's schedule is at its busiest
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only say what would be deleted
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write # to switch itself off
+
+concurrency:
+  group: dev-machine-reaper
+  cancel-in-progress: false
+
+jobs:
+  reap:
+    # A scheduled run is always of the default branch.
+    if: ${{ github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: dev-machine-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Fetch the reaper
+        run: gh api "repos/$GITHUB_REPOSITORY/contents/tools/reaper.mjs?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw" > reaper.mjs
+
+      - name: Delete dev machines whose time is up
+        id: reap
+        env:
+          LINODE_TOKEN: ${{ secrets.LINODE_REAPER_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: node reaper.mjs
+
+      # Only a scheduled run switches the workflow off, and only after looking a second time: a machine may have been
+      # made while the first look was under way. "make remote-up" also checks, once the machine is ready, that the
+      # guard is still on.
+      - name: Switch off when no machine is left
+        if: ${{ github.event_name == 'schedule' && steps.reap.outputs.remaining == '0' }}
+        env:
+          LINODE_TOKEN: ${{ secrets.LINODE_REAPER_TOKEN }}
+          DRY_RUN: "true"
+        run: |
+          node reaper.mjs > second-look.txt
+          cat second-look.txt
+          if grep -qx 'There is no dev machine.' second-look.txt; then
+            gh workflow disable dev-machine-reaper.yml --repo "$GITHUB_REPOSITORY"
+            echo "No dev machine is left: the guard is switched off until the next 'make remote-up'."
+          fi
