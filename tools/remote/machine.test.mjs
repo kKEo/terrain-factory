@@ -4,7 +4,8 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fix } from './core.mjs';
-import { machine, errorOf, whyNotMade, cidr, sshArgs, costSoFar, report } from './machine.mjs';
+import { readFileSync, existsSync } from 'node:fs';
+import { machine, madeId, newHostKey, knownLine, pin, STRANGER, errorOf, whyNotMade, cidr, sshArgs, costSoFar, report } from './machine.mjs';
 
 const M = { id: 42, host: '203.0.113.9', key: '/home/me/.ssh/id', expires_at: 1_800_030_000, type: 'g6-dedicated-32', label: 'terrain-factory-dev' };
 const TYPE = { label: 'Dedicated 64GB', vcpus: 32, memory: 65536, price: { hourly: 0.864 } };
@@ -50,7 +51,8 @@ test('ssh: our own known-hosts file, the key from the settings, one shared conne
   assert.equal(a.at(-1), 'dev@203.0.113.9');
   assert.deepEqual(a.slice(0, 2), ['-i', '/home/me/.ssh/id']);
   assert.ok(a.some((x) => /^UserKnownHostsFile=.*infra\/dev\/\.known_hosts$/.test(x)));
-  assert.ok(a.includes('StrictHostKeyChecking=accept-new') && a.includes('ControlMaster=auto'));
+  assert.ok(a.includes('StrictHostKeyChecking=yes') && a.includes('HostKeyAlgorithms=ssh-ed25519') && a.includes('ControlMaster=auto'));
+  assert.ok(!a.some((x) => /accept-new|StrictHostKeyChecking=no/.test(x)), 'a host key is never taken on trust');
   assert.ok(sshArgs(M, { mux: false }).includes('ControlPath=none'));
 });
 
@@ -82,4 +84,32 @@ test('the status report', () => {
   assert.equal(late[3], 'First start  still running: Build tools');
   assert.match(report({ m: M, inst, type: TYPE, start: { state: 'UNREACHABLE', lines: ['timeout'] }, now })[3], /does not answer.*make remote-up/);
   assert.match(report({ m: M, inst, type: TYPE, start: { state: 'FAILED', lines: ['line 30: apt install'] }, now })[3], /failed at line 30: apt install.*make remote-down/);
+});
+
+test('the number of the machine is found even when Terraform stopped before noting its address', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tf-made-')), file = join(dir, 'terraform.tfstate');
+  assert.equal(madeId(file), null);
+  writeFileSync(file, JSON.stringify({ outputs: {}, resources: [{ type: 'linode_firewall', name: 'dev', instances: [{ attributes: { id: 5 } }] }] }));
+  assert.equal(madeId(file), null);
+  writeFileSync(file, JSON.stringify({ outputs: {}, resources: [{ type: 'linode_instance', name: 'dev', instances: [{ attributes: { id: 42 } }] }] }));
+  assert.equal(madeId(file), 42);
+});
+
+test('a new machine gets a host key made here; only its public half is kept', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tf-hostkey-')), keep = join(dir, '.host_key.pub');
+  const pair = newHostKey(keep);
+  assert.match(pair.private, /^-----BEGIN OPENSSH PRIVATE KEY-----\n[\s\S]+-----END OPENSSH PRIVATE KEY-----\n$/);
+  assert.match(pair.public, /^ssh-ed25519 \S+ terrain-factory-dev$/);
+  assert.equal(readFileSync(keep, 'utf8'), `${pair.public}\n`);
+  assert.notEqual(newHostKey(keep).public, pair.public, 'every machine gets its own');
+});
+
+test('the machine\'s address is tied to that key, and without the key on record nothing connects', () => {
+  assert.equal(knownLine('203.0.113.9', 'ssh-ed25519 AAAAC3Nza terrain-factory-dev\n'), '203.0.113.9 ssh-ed25519 AAAAC3Nza\n');
+  const dir = mkdtempSync(join(tmpdir(), 'tf-pin-')), from = join(dir, '.host_key.pub'), to = join(dir, '.known_hosts');
+  assert.throws(() => pin(M, from, to), (e) => e instanceof Fix && e.fix === STRANGER);
+  assert.ok(!existsSync(to));
+  writeFileSync(from, 'ssh-ed25519 AAAAC3Nza terrain-factory-dev\n');
+  pin(M, from, to);
+  assert.equal(readFileSync(to, 'utf8'), '203.0.113.9 ssh-ed25519 AAAAC3Nza\n');
 });

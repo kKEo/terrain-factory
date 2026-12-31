@@ -29,3 +29,4 @@ terraform.tfvars
 # The dev machine of the moment: when it was started and its host key (tools/remote.sh)
 infra/dev/.session
 infra/dev/.known_hosts
+infra/dev/.host_key.pub

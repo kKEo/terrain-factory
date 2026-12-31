@@ -18,8 +18,10 @@ provider "linode" {}
 locals {
   ssh_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
   user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
-    ssh_key = local.ssh_key
-    setup   = base64gzip(file("${path.module}/setup.sh"))
+    ssh_key          = local.ssh_key
+    setup            = base64gzip(file("${path.module}/setup.sh"))
+    host_key_private = trimspace(var.host_key_private)
+    host_key_public  = trimspace(var.host_key_public)
   })
   ssh_v4 = [for a in var.ssh_from : a if !strcontains(a, ":")]
   ssh_v6 = [for a in var.ssh_from : a if strcontains(a, ":")]

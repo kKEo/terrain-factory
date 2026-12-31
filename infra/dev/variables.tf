@@ -48,3 +48,24 @@ variable "label" {
     error_message = "Use 3 to 32 small letters, digits and single hyphens, beginning and ending with a letter or a digit."
   }
 }
+
+# The machine's SSH host key. tools/remote.mjs makes a new pair for every machine and passes it in the environment
+# (TF_VAR_host_key_private, TF_VAR_host_key_public), so that this computer knows whom it talks to from the first
+# connection on and never has to take a key on trust. Left empty, the machine makes its own keys.
+# The private half then stands in terraform.tfstate, inside the first-start data: one more reason git leaves that file out.
+variable "host_key_private" {
+  description = "The private half of the machine's ed25519 SSH host key, in OpenSSH format."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "host_key_public" {
+  description = "The public half: one line beginning with ssh-ed25519."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.host_key_public == "" || startswith(var.host_key_public, "ssh-ed25519 ")
+    error_message = "Give the one line of an ed25519 public key, as ssh-keygen -t ed25519 writes it to the .pub file."
+  }
+}

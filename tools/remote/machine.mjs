@@ -1,8 +1,8 @@
 // The life of the dev machine: make it, look at it, give it more time, log in, destroy it.
 // Terraform (infra/dev) makes and destroys; the time limit is part of the machine's name, where the cost guard reads it.
 
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { TF, REMOTE, fail, sh, token, linode, span, money, clock, hours } from './core.mjs';
@@ -11,6 +11,7 @@ import { sshKey } from './check.mjs';
 export const DEFAULT_HOURS = 8;
 const RECORD = join(TF, 'terraform.tfstate');                         // what Terraform has made; it holds no token
 const KNOWN = join(TF, '.known_hosts');                               // the machine's host key, kept apart from yours
+const HOSTKEY = join(TF, '.host_key.pub');                            // its public half, from when the machine was made
 const MUX = join(homedir(), '.ssh', 'terrain-factory-%C');            // one connection shared by the commands that follow
 const LINODES = 'https://cloud.linode.com/linodes';
 
@@ -19,17 +20,18 @@ export const hooks = { beforeUp: [], afterUp: [], beforeDown: [], afterDown: [] 
 
 export const NONE = 'There is no dev machine. Make one with: make remote-up';
 export const LOST = 'The dev machine did not answer. See whether it is still there with "make remote-status". If this computer has changed networks since the machine was made, "make remote-up" lets its new address in.';
+export const STRANGER = 'This computer has no record of the machine\'s SSH host key (infra/dev/.host_key.pub is missing), so it cannot be sure whom it would be talking to, and will not connect. Destroy the machine with "make remote-down" and make a new one with "make remote-up".';
 export const GONE = 'The dev machine is gone: the cost guard deleted it when its time was up, or it was deleted in Cloud Manager. Clear what is left of it with "make remote-down", or make a new one with "make remote-up".';
 
 // ------------------------------------------------------------------------------------------------------ Terraform
 
-function tf(args, { secret = true } = {}) {
+function tf(args, { secret = true, env = {} } = {}) {
   const run = (a, env) => sh('terraform', [`-chdir=${TF}`, ...a], { capture: true, env: { TF_IN_AUTOMATION: '1', ...env } });
   if (!existsSync(join(TF, '.terraform'))) {
     const r = run(['init', '-input=false', '-no-color']);
     if (r.code) throw fail('Terraform could not fetch what it needs for Linode. Check the internet connection, then run this again.', errorOf(r));
   }
-  return run(args, secret ? { LINODE_TOKEN: token() } : {});
+  return run(args, secret ? { ...env, LINODE_TOKEN: token() } : env);
 }
 
 /** What Terraform said went wrong: from its first "Error:" on, without the frame. */
@@ -68,9 +70,44 @@ export function need() {
   return m;
 }
 
-function apply(from, expires) {
-  const r = tf(['apply', '-auto-approve', '-input=false', '-no-color', `-var=ssh_from=${JSON.stringify(from)}`, `-var=expires_at=${expires}`]);
+/** The number of the machine Terraform has made, whether or not it got as far as noting its address. */
+export function madeId(file = RECORD) {
+  if (!existsSync(file)) return null;
+  try { return JSON.parse(readFileSync(file, 'utf8')).resources?.find((r) => r.type === 'linode_instance' && r.name === 'dev')?.instances?.[0]?.attributes?.id ?? null; }
+  catch { return null; }
+}
+
+function apply(from, expires, hostKey) {
+  const env = hostKey ? { TF_VAR_host_key_private: hostKey.private, TF_VAR_host_key_public: hostKey.public } : {};
+  const r = tf(['apply', '-auto-approve', '-input=false', '-no-color', `-var=ssh_from=${JSON.stringify(from)}`, `-var=expires_at=${expires}`], { env });
+  // The record holds the first-start data, and with it the machine's host key: for the owner's eyes only.
+  for (const f of [RECORD, `${RECORD}.backup`]) if (existsSync(f)) chmodSync(f, 0o600);
   if (r.code) { const detail = errorOf(r); throw fail(whyNotMade(detail), detail); }
+}
+
+// ----------------------------------------------------------------------------------------------- the host key
+// A new machine is given an SSH host key that is made here. This computer so knows the key before it connects for
+// the first time, checks it at every connection, and never has to take a key on trust.
+
+/** Make a host key for a new machine: { private, public }. The public half is kept; the private half is not. */
+export function newHostKey(keep = HOSTKEY) {
+  const dir = mkdtempSync(join(tmpdir(), 'terrain-factory-'));
+  try {
+    const r = sh('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', 'terrain-factory-dev', '-f', join(dir, 'host')], { capture: true });
+    if (r.code) throw fail('A host key for the machine could not be made. "ssh-keygen" is part of OpenSSH: see that it runs, then run this again.', r.err.trim());
+    const pair = { private: readFileSync(join(dir, 'host'), 'utf8'), public: readFileSync(join(dir, 'host.pub'), 'utf8').trim() };
+    writeFileSync(keep, `${pair.public}\n`);
+    return pair;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** The line of a known-hosts file that ties an address to a host key. */
+export const knownLine = (host, publicKey) => `${host} ${publicKey.trim().split(/\s+/).slice(0, 2).join(' ')}\n`;
+
+/** Write down which host key belongs to the machine's address. Refuses when the key is not on record. */
+export function pin(m, from = HOSTKEY, to = KNOWN) {
+  if (!existsSync(from)) throw fail(STRANGER);
+  writeFileSync(to, knownLine(m.host, readFileSync(from, 'utf8')));
 }
 
 // ------------------------------------------------------------------------------------------------------------ SSH
@@ -102,7 +139,7 @@ async function whoMayLogIn(env = process.env) {
 export function sshArgs(m, { mux = process.env.REMOTE_MUX !== 'off', tty = false, forward = [] } = {}) {
   return [
     '-i', m.key, '-o', 'IdentitiesOnly=yes',
-    '-o', `UserKnownHostsFile=${KNOWN}`, '-o', 'StrictHostKeyChecking=accept-new',
+    '-o', `UserKnownHostsFile=${KNOWN}`, '-o', 'GlobalKnownHostsFile=/dev/null', '-o', 'StrictHostKeyChecking=yes', '-o', 'HostKeyAlgorithms=ssh-ed25519',
     '-o', 'ConnectTimeout=10', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4', '-o', 'LogLevel=ERROR',
     ...(mux && !forward.length ? ['-o', 'ControlMaster=auto', '-o', `ControlPath=${MUX}`, '-o', 'ControlPersist=10m'] : ['-o', 'ControlPath=none']),
     ...forward.flatMap(({ here, there }) => ['-L', `127.0.0.1:${here}:127.0.0.1:${there}`]),
@@ -114,6 +151,7 @@ export function sshArgs(m, { mux = process.env.REMOTE_MUX !== 'off', tty = false
 
 /** Run a command on the machine (or open a shell, without one). Returns { code, out, err }; code 255 is a lost connection. */
 export function ssh(m, command, { capture = false, timeout, ...how } = {}) {
+  if (!existsSync(KNOWN)) pin(m);
   return sh('ssh', [...sshArgs(m, how), ...(command ? [command] : [])], { capture, timeout });
 }
 
@@ -138,8 +176,8 @@ async function waitUntilReady(m, isNew) {
     const { state, lines } = firstStart(m);
     if (state === 'READY') return lines;
     if (state === 'FAILED') throw fail('The first start of the machine failed, so it cannot be used. Destroy it with "make remote-down" and make a new one with "make remote-up". If it fails again, the detail names the step to mend in infra/dev/setup.sh.', lines.join('\n'));
-    // A new machine at an address used before shows a host key that is not the one remembered: forget the old one.
-    if (isNew && /IDENTIFICATION HAS CHANGED|Host key verification failed/.test(lines[0] ?? '')) rmSync(KNOWN, { force: true });
+    // Until the first start has put our host key in place the machine shows another one and is refused: that, too,
+    // is waited out. A key that is not ours is never accepted.
     if (!isNew && state === 'UNREACHABLE') throw fail(LOST, lines[0]);
     if (!said) { console.log('Waiting for its first start to finish: three to four minutes.'); said = true; }
     const step = state === 'WAIT' ? (lines[0] ?? '').replace(/^== \S+ | ==$/g, '') : 'Starting up';
@@ -161,14 +199,16 @@ async function up({ opts }) {
   sshKey();
   token();
   for (const h of hooks.beforeUp) await h(opts);
-  const before = machine(), now = seconds(), asked = hours(opts.hours, null);
-  const keep = before && before.expires_at > now && asked === null;
+  const before = machine(), now = seconds(), asked = hours(opts.hours, null), id = madeId();
+  const isNew = !(id && await linode(`/linode/instances/${id}`));   // none yet, or deleted behind Terraform's back
+  const keep = !isNew && before && before.expires_at > now && asked === null;
   const expires = keep ? before.expires_at : now + Math.round((asked ?? DEFAULT_HOURS) * 3600);
   const from = await whoMayLogIn();
-  console.log(before ? 'Looking after the dev machine and letting this computer in ...' : 'Making the dev machine: about a minute ...');
-  apply(from, expires);
-  const m = need(), isNew = before?.id !== m.id;
   if (isNew) { closeShared(before); rmSync(KNOWN, { force: true }); }
+  console.log(isNew ? 'Making the dev machine: about a minute ...' : 'Looking after the dev machine and letting this computer in ...');
+  apply(from, expires, isNew ? newHostKey() : null);
+  const m = need();
+  pin(m);
   const versions = await waitUntilReady(m, isNew);
   for (const h of hooks.afterUp) await h(m);
   const type = await linode(`/linode/types/${m.type}`, { auth: false });
@@ -237,7 +277,7 @@ async function down(args) {
   console.log('Destroying the dev machine ...');
   const r = tf(['destroy', '-auto-approve', '-input=false', '-no-color']);
   if (r.code) throw fail(`The machine could not be destroyed, so it may still be standing and costing money. Run "make remote-down" again; if that fails too, delete "terrain-factory-dev-…" yourself at ${LINODES}.`, errorOf(r));
-  rmSync(KNOWN, { force: true });
+  for (const f of [KNOWN, HOSTKEY]) rmSync(f, { force: true });
   let strays = await atLinode(m?.label);
   for (let i = 0; strays.length && i < 4; i++) { await sleep(4000); strays = await atLinode(m?.label); }   // Linode takes a moment to drop it from its list
   if (strays.length) throw fail(`Terraform is done, but Linode still lists "${strays[0].label}". It costs money while it stands: delete it at ${LINODES}.`);

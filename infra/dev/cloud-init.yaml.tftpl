@@ -4,6 +4,16 @@
 # /var/log/terrain-factory-setup.log.
 disable_root: false
 ssh_pwauth: false
+%{ if host_key_private != "" ~}
+
+# The machine's SSH host key is made by the computer that makes the machine, which so knows it before it connects.
+# With keys given here, the machine makes none of its own.
+ssh_deletekeys: true
+ssh_keys:
+  ed25519_private: |
+    ${indent(4, host_key_private)}
+  ed25519_public: ${host_key_public}
+%{ endif ~}
 
 # The user the work is done as. It may become root without a password: the machine is ours alone and lives for hours.
 users:
