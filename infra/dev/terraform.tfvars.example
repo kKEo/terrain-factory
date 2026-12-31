@@ -1,0 +1,7 @@
+# Copy to terraform.tfvars, which git leaves out, and fill in. All settings: variables.tf
+ssh_public_key_file = "~/.ssh/id_ed25519.pub"
+
+# type   = "g6-dedicated-32"   # 32 cores, 64 GB, about $0.86 an hour. g6-dedicated-16 is half of both; g6-dedicated-48 half as much again
+# region = "eu-central"        # Frankfurt
+
+# ssh_from and expires_at are passed by tools/remote.sh (make remote-up) and do not belong here.
