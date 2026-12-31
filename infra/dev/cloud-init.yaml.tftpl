@@ -1,5 +1,25 @@
 #cloud-config
 # The first start of the dev machine. Filled in by main.tf.
-# What it said is on the machine: /var/log/cloud-init-output.log
+# What cloud-init said is on the machine in /var/log/cloud-init-output.log; what setup.sh said, in
+# /var/log/terrain-factory-setup.log.
 disable_root: false
 ssh_pwauth: false
+
+# The user the work is done as. It may become root without a password: the machine is ours alone and lives for hours.
+users:
+  - name: dev
+    gecos: Terrain Factory development
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    ssh_authorized_keys:
+      - ${ssh_key}
+
+write_files:
+  - path: /opt/terrain-factory/setup.sh
+    permissions: "0755"
+    encoding: gz+b64
+    content: ${setup}
+
+runcmd:
+  - [bash, -c, "/opt/terrain-factory/setup.sh > /var/log/terrain-factory-setup.log 2>&1"]

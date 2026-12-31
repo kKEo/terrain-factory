@@ -16,9 +16,13 @@ terraform {
 provider "linode" {}
 
 locals {
-  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {})
-  ssh_v4    = [for a in var.ssh_from : a if !strcontains(a, ":")]
-  ssh_v6    = [for a in var.ssh_from : a if strcontains(a, ":")]
+  ssh_key = trimspace(file(pathexpand(var.ssh_public_key_file)))
+  user_data = templatefile("${path.module}/cloud-init.yaml.tftpl", {
+    ssh_key = local.ssh_key
+    setup   = base64gzip(file("${path.module}/setup.sh"))
+  })
+  ssh_v4 = [for a in var.ssh_from : a if !strcontains(a, ":")]
+  ssh_v6 = [for a in var.ssh_from : a if strcontains(a, ":")]
 }
 
 resource "linode_firewall" "dev" {
@@ -53,7 +57,7 @@ resource "linode_instance" "dev" {
   region               = var.region
   type                 = var.type
   image                = "linode/ubuntu24.04"
-  authorized_keys      = [trimspace(file(pathexpand(var.ssh_public_key_file)))]
+  authorized_keys      = [local.ssh_key] # for root; the user dev gets the same key at the first start
   backups_enabled      = false
   firewall_id          = linode_firewall.dev.id # from the first second on
   interface_generation = "legacy_config"        # whatever the account's own default is
