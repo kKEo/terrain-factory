@@ -7,9 +7,13 @@ name: Dev machine reaper
 # "make remote-up" switches this workflow on and "make remote-down" switches it off; with no machine left it switches
 # itself off. It needs the secret LINODE_REAPER_TOKEN: a Linode token with "Linodes: read/write" and nothing else.
 #
-# It runs on a schedule or by hand only, never for a pull request, so no change that is not yet on the default branch
-# can reach the token. It uses no action from elsewhere and installs nothing: one file of this repository, run by the
-# Node.js that the runner already has.
+# That token can delete machines, so three things keep it from files that are not on the default branch:
+# - The workflow runs by the clock or by hand only, never for a pull request.
+# - The token is a secret of the environment "dev-machine-guard", which GitHub lets only the default branch use
+#   ("make remote-guard" sets that up). A run started by hand from another branch, whose files could say anything,
+#   is refused the token by GitHub itself; the job's own condition below says the same once more.
+# - It uses no action from elsewhere and installs nothing: one file of this repository, run by the Node.js that the
+#   runner already has.
 
 on:
   schedule:
@@ -31,7 +35,9 @@ concurrency:
 
 jobs:
   reap:
-    if: ${{ !github.event.repository.fork }}
+    # A scheduled run is always of the default branch.
+    if: ${{ github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+    environment: dev-machine-guard
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:

@@ -121,5 +121,5 @@ test('with no machine of ours nothing remains, and every page of a large account
 test('without a token it says how to give it one, and fails', () => {
   const file = fileURLToPath(new URL('./reaper.mjs', import.meta.url));
   assert.throws(() => execFileSync('node', [file], { env: { PATH: process.env.PATH }, stdio: 'pipe' }),
-    (e) => e.status === 1 && /gh secret set LINODE_REAPER_TOKEN/.test(String(e.stderr)));
+    (e) => e.status === 1 && /gh secret set LINODE_REAPER_TOKEN --env dev-machine-guard/.test(String(e.stderr)));
 });

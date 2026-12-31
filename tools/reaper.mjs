@@ -80,7 +80,7 @@ function linode(token) {
 }
 
 const SECRET_HELP = `The cost guard has no Linode token, so it can delete nothing. Make a token at https://cloud.linode.com/profile/tokens with only "Linodes: read/write" and an expiry, and give it to GitHub with:
-  gh secret set LINODE_REAPER_TOKEN
+  gh secret set LINODE_REAPER_TOKEN --env dev-machine-guard
 The command asks for the token. Until then, destroy the dev machine by hand when you are done: make remote-down`;
 
 async function main() {
@@ -90,7 +90,7 @@ async function main() {
   try { result = await reap({ api: linode(token), now: Math.floor(Date.now() / 1000), dry }); }
   catch (e) {
     console.error(e.status === 401 || e.status === 403
-      ? `Linode did not accept the cost guard's token: it is expired, revoked or lacks "Linodes: read/write". No machine was looked at, so a dev machine past its time is still standing. Destroy it with "make remote-down", then make a new token and store it with: gh secret set LINODE_REAPER_TOKEN\n\nDetail: ${e.message}`
+      ? `Linode did not accept the cost guard's token: it is expired, revoked or lacks "Linodes: read/write". No machine was looked at, so a dev machine past its time is still standing. Destroy it with "make remote-down", then make a new token and store it with: gh secret set LINODE_REAPER_TOKEN --env dev-machine-guard\n\nDetail: ${e.message}`
       : `The cost guard could not ask Linode, so no machine was looked at. It tries again in 15 minutes; if a dev machine must go now, use "make remote-down".\n\nDetail: ${e.message}`);
     return 1;
   }
