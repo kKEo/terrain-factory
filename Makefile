@@ -1,0 +1,16 @@
+# Terrain Factory. Run `make` to list the tasks.
+
+.DEFAULT_GOAL := help
+.PHONY: help node test issues
+
+help: ## List the tasks
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
+
+node:
+	@command -v node >/dev/null 2>&1 || { echo "Node.js was not found. Install version 20 or newer from https://nodejs.org, then run this again." >&2; exit 1; }
+
+test: node ## Run the tests
+	@node --test $$(find tools -name '*.test.mjs' | sort)
+
+issues: node ## Say what the issue list would make on GitHub (make it: APPLY=1; also change issues that differ: UPDATE=1)
+	@node tools/issues/sync.mjs $(if $(APPLY),--apply) $(if $(UPDATE),--update)
