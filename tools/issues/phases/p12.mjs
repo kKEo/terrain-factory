@@ -1,0 +1,22 @@
+export default {
+  title: 'Documentation, validation report, wrap-up',
+  about: 'What makes the simulator usable and believable by someone who did not build it: how to run it, what stands behind it, and the evidence that it does what it says.',
+  issues: [
+    { title: 'README: build and run', labels: 'a:docs t:docs', deps: ['10.1', '1.12'],
+      goal: 'Someone new can run the simulator from the README alone, here or on a dev machine.',
+      scope: ['What it is, with pictures', 'Running it: locally, and with the dev machine', 'The viewer: instruments, tools, time', 'Scenarios and exports', 'The tasks of the Makefile'],
+      done: ['Following it on a clean checkout ends with a scenario running'] },
+    { title: 'Model documentation', labels: 'a:docs t:docs', deps: ['10.7'],
+      goal: 'For every process a reader finds what is modelled, how, with which numbers, from which source, and where it stops being true.',
+      scope: ['One page per process: equations, parameters with value, range and source, what is left out', 'The lithology table', 'The limits, stated plainly'],
+      done: ['Every parameter in the code is in a table with a source', 'Every parametrised or statistical part is named as such'] },
+    { title: 'Validation report', labels: 'a:docs t:test', deps: ['10.7', '2.16'],
+      goal: 'The evidence that the simulator is right is one document, made by the tests themselves.',
+      scope: ['Each analytic benchmark: the curve, the simulation, the error', 'Each emergent measure against its natural range', 'Conservation and parity', 'Written to `out/` by `make validate` and kept in `docs/` for releases'],
+      done: ['`make remote-validate` brings back the report', 'A benchmark that fails is marked in it and fails the run'] },
+    { title: 'Final summary', labels: 'a:docs t:docs', deps: ['12.1', '12.2', '12.3'],
+      goal: 'The project is closed with a record of what was built and what was learned.',
+      scope: ['A summary of what exists against the design', 'What was changed from the design, and why', 'What is left open, as new issues'],
+      done: ['The design document matches what was built', 'Every open end is an issue'] },
+  ],
+};
