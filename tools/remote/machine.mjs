@@ -155,7 +155,12 @@ export function ssh(m, command, { capture = false, timeout, ...how } = {}) {
   return sh('ssh', [...sshArgs(m, how), ...(command ? [command] : [])], { capture, timeout });
 }
 
-const closeShared = (m) => { if (m) sh('ssh', [...sshArgs(m, { mux: true }), '-O', 'exit'], { capture: true, timeout: 5000 }); };
+/** The arguments that close the shared connection. Options go before the address: after it they would be a command. */
+export function closeArgs(m) {
+  const a = sshArgs(m, { mux: true });
+  return [...a.slice(0, -1), '-O', 'exit', a.at(-1)];
+}
+const closeShared = (m) => { if (m) sh('ssh', closeArgs(m), { capture: true, timeout: 5000 }); };
 
 const PROBE = `S=${REMOTE.state}; L=/var/log/terrain-factory-setup.log
 if [ -e $S/ready ]; then echo READY; cat $S/ready

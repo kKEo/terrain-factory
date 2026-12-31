@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Fix } from './core.mjs';
 import { readFileSync, existsSync } from 'node:fs';
-import { machine, madeId, newHostKey, knownLine, pin, STRANGER, errorOf, whyNotMade, cidr, sshArgs, costSoFar, report } from './machine.mjs';
+import { machine, madeId, newHostKey, knownLine, pin, STRANGER, errorOf, whyNotMade, cidr, sshArgs, closeArgs, costSoFar, report } from './machine.mjs';
 
 const M = { id: 42, host: '203.0.113.9', key: '/home/me/.ssh/id', expires_at: 1_800_030_000, type: 'g6-dedicated-32', label: 'terrain-factory-dev' };
 const TYPE = { label: 'Dedicated 64GB', vcpus: 32, memory: 65536, price: { hourly: 0.864 } };
@@ -112,4 +112,10 @@ test('the machine\'s address is tied to that key, and without the key on record 
   writeFileSync(from, 'ssh-ed25519 AAAAC3Nza terrain-factory-dev\n');
   pin(M, from, to);
   assert.equal(readFileSync(to, 'utf8'), '203.0.113.9 ssh-ed25519 AAAAC3Nza\n');
+});
+
+test('closing the shared connection: the option comes before the address, where ssh takes it as an option', () => {
+  const a = closeArgs(M);
+  assert.deepEqual(a.slice(-3), ['-O', 'exit', 'dev@203.0.113.9']);
+  assert.ok(a.includes('ControlMaster=auto'));
 });
