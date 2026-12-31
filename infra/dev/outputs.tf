@@ -1,3 +1,9 @@
+# Read by tools/remote.mjs.
+output "id" {
+  description = "The machine's number at Linode."
+  value       = linode_instance.dev.id
+}
+
 output "host" {
   description = "The machine's public address."
   value       = one([for a in linode_instance.dev.ipv4 : a if !startswith(a, "192.168.")])

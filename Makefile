@@ -16,7 +16,22 @@ issues: node ## Say what the issue list would make on GitHub (make it: APPLY=1; 
 	@node tools/issues/sync.mjs $(if $(APPLY),--apply) $(if $(UPDATE),--update)
 
 # The dev machine on Linode. Guide: infra/dev/README.md
-.PHONY: remote-check
+.PHONY: remote-check remote-up remote-status remote-extend remote-ssh remote-down
 
 remote-check: node ## Say whether everything needed for a dev machine is in place
 	@node tools/remote.mjs check
+
+remote-up: node ## Make the dev machine, or let this computer in again (time limit: H=8 hours)
+	@node tools/remote.mjs up $(if $(H),--hours=$(H))
+
+remote-status: node ## Say what the dev machine is doing, how long it has stood and what it has cost
+	@node tools/remote.mjs status
+
+remote-extend: node ## Give the dev machine more time (H=2 hours)
+	@node tools/remote.mjs extend $(if $(H),--hours=$(H))
+
+remote-ssh: node ## Open a shell on the dev machine
+	@node tools/remote.mjs ssh
+
+remote-down: node ## Destroy the dev machine
+	@node tools/remote.mjs down
