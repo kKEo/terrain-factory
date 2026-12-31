@@ -4,7 +4,7 @@
 .PHONY: help node test issues
 
 help: ## List the tasks
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  make %-16s %s\n", $$1, $$2}'
 
 node:
 	@command -v node >/dev/null 2>&1 || { echo "Node.js was not found. Install version 20 or newer from https://nodejs.org, then run this again." >&2; exit 1; }
@@ -16,7 +16,7 @@ issues: node ## Say what the issue list would make on GitHub (make it: APPLY=1; 
 	@node tools/issues/sync.mjs $(if $(APPLY),--apply) $(if $(UPDATE),--update)
 
 # The dev machine on Linode. Guide: infra/dev/README.md
-.PHONY: remote-check remote-up remote-status remote-extend remote-ssh remote-down
+.PHONY: remote-check remote-up remote-status remote-extend remote-ssh remote-down remote-sync remote-run remote-pull
 
 remote-check: node ## Say whether everything needed for a dev machine is in place
 	@node tools/remote.mjs check
@@ -35,3 +35,15 @@ remote-ssh: node ## Open a shell on the dev machine
 
 remote-down: node ## Destroy the dev machine
 	@node tools/remote.mjs down
+
+remote-sync: node ## Send this folder to the dev machine
+	@node tools/remote.mjs sync
+
+remote-run: node ## Send this folder, then run a command there: make remote-run CMD="cargo test"
+	@node tools/remote.mjs run -- '$(subst ','\'',$(CMD))'
+
+remote-pull: node ## Fetch out/ (reports, screenshots, benchmarks) from the dev machine
+	@node tools/remote.mjs pull
+
+remote-%: node ## Send this folder, then run any task above there: make remote-test
+	@node tools/remote.mjs task $*
