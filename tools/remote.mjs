@@ -9,8 +9,9 @@ import { Fix, words } from './remote/core.mjs';
 import * as check from './remote/check.mjs';
 import * as machine from './remote/machine.mjs';
 import * as work from './remote/work.mjs';
+import * as dev from './remote/dev.mjs';
 
-const COMMANDS = { ...check.commands, ...machine.commands, ...work.commands };
+const COMMANDS = { ...check.commands, ...machine.commands, ...work.commands, ...dev.commands };
 
 function help() {
   console.log('The dev machine. Commands (each is also a task: make remote-<command>):\n');

@@ -16,7 +16,7 @@ issues: node ## Say what the issue list would make on GitHub (make it: APPLY=1; 
 	@node tools/issues/sync.mjs $(if $(APPLY),--apply) $(if $(UPDATE),--update)
 
 # The dev machine on Linode. Guide: infra/dev/README.md
-.PHONY: remote-check remote-up remote-status remote-extend remote-ssh remote-down remote-sync remote-run remote-pull
+.PHONY: remote-check remote-up remote-status remote-extend remote-ssh remote-down remote-sync remote-run remote-pull remote-dev
 
 remote-check: node ## Say whether everything needed for a dev machine is in place
 	@node tools/remote.mjs check
@@ -44,6 +44,9 @@ remote-run: node ## Send this folder, then run a command there: make remote-run 
 
 remote-pull: node ## Fetch out/ (reports, screenshots, benchmarks) from the dev machine
 	@node tools/remote.mjs pull
+
+remote-dev: node ## Run the servers on the dev machine and bring the viewer here: http://127.0.0.1:8477/ (other ports here: WEB=, SIM=)
+	@node tools/remote.mjs dev $(if $(WEB),--web=$(WEB)) $(if $(SIM),--sim=$(SIM))
 
 remote-%: node ## Send this folder, then run any task above there: make remote-test
 	@node tools/remote.mjs task $*
